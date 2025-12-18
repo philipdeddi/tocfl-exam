@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>TOCFL Integrated Practice Exam</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+body { font-family: system-ui, -apple-system, BlinkMacSystemFont, "PingFang TC", sans-serif; background:#f5f7fb; margin:0; }
+.app { max-width:1000px; margin:auto; padding:20px; }
+h1 { text-align:center; color:#4c4cff; }
+.layout { display:flex; gap:16px; }
+.sidebar {
+  width:150px; background:#fff; border-radius:18px; padding:10px;
+  box-shadow:0 8px 20px rgba(0,0,0,.1); height:fit-content;
+}
+.qbtn { width:100%; padding:6px; margin:4px 0; border-radius:8px; border:none; font-size:14px; cursor:pointer; }
+.q-unanswered { background:#ffdede; }
+.q-answered { background:#e0e3ff; }
+.q-current { outline:2px solid #4c4cff; }
+.main { flex:1; }
+.card { background:#fff; border-radius:18px; padding:20px; margin-top:15px; box-shadow:0 8px 20px rgba(0,0,0,.1); }
+.flash { font-size:28px; text-align:center; }
+.small { font-size:14px; color:#666; text-align:center; margin-top:8px; }
+.question { font-size:20px; font-weight:600; }
+textarea { width:100%; margin-top:12px; padding:10px; font-size:16px; border-radius:10px; border:1px solid #ccc; }
+.controls { display:flex; gap:10px; margin-top:12px; }
+button { padding:12px; border:none; border-radius:12px; font-size:16px; background:#4c4cff; color:white; cursor:pointer; }
+.secondary { background:#6c757d; }
+.danger { background:#d9534f; }
+.status { text-align:center; background:#eef1ff; }
+.hidden { display:none; }
+.warn { color:#d9534f; font-size:14px; text-align:center; }
+</style>
+</head>
+<body>
+<div class="app">
+<h1>TOCFL Integrated Practice Exam</h1>
+
+<div class="card status">
+  <div id="phase">Phase: Vocabulary Preview</div>
+  <div id="timer" class="hidden">Time: 60:00</div>
+  <div id="progress"></div>
+  <div id="unanswered" class="warn"></div>
+</div>
+
+<div class="layout">
+<div class="sidebar hidden" id="sidebar"></div>
+
+<div class="main">
+
+<!-- PREVIEW -->
+<div class="card" id="flashcard">
+  <div class="flash" id="flashWord">Loading…</div>
+  <div class="small" id="flashHint"></div>
+  <div class="controls">
+    <button class="secondary" onclick="nextFlash()">Next</button>
+    <button class="danger" onclick="startExam()">Start Exam</button>
+  </div>
+</div>
+
+<!-- EXAM -->
+<div class="card hidden" id="examCard">
+  <div class="question" id="questionText"></div>
+  <textarea id="answerInput" placeholder="Type your answer here"></textarea>
+  <div class="controls">
+    <button class="secondary" onclick="prevQuestion()">Back</button>
+    <button onclick="nextQuestion()">Next</button>
+  </div>
+</div>
+
+<button id="submitBtn" class="danger hidden" onclick="submitExam()">Submit Exam</button>
+
+</div>
+</div>
+</div>
+
+<script>
+let vocab1=[], vocab2=[], previewVocab=[];
+let questions=[], answers=[];
+let phase="preview";
+let index=0, flashIndex=0;
+let remaining=3600, timer;
+
+async function loadCSV(file){
+  const text=await (await fetch(file)).text();
+  return text.trim().split("\n").slice(1).map(r=>{
+    const p=r.split(",");
+    return { zh:p[0], pinyin:p[1], cat:p[2], en:p[3] };
+  });
+}
+
+async function init(){
+  vocab1=await loadCSV("tocfl_vocab1.csv");
+  vocab2=await loadCSV("tocfl_vocab2.csv");
+
+  const all=[...vocab1,...vocab2];
+  const rare=all.slice(-40);
+  const frequent=all.slice(0,40);
+  previewVocab=[...rare,...frequent].sort(()=>Math.random()-0.5);
+
+  buildQuestions();
+  showFlash();
+}
+
+function buildQuestions(){
+  const pick=(a,n)=>a.sort(()=>Math.random()-0.5).slice(0,n);
+  const vocabQ=[...pick(vocab1,14),...pick(vocab2,6)]
+    .map(v=>({ q:`Write the Traditional Chinese for: \"${v.en}\"`, a:v.zh }));
+  const fillQ=pick([...vocab1,...vocab2],15)
+    .map(v=>({ q:`Fill in the blank: 我每天都會 ____ (${v.en})`, a:v.zh }));
+  const readingQ=[];
+  for(let i=1;i<=3;i++){
+    for(let j=1;j<=5;j++) readingQ.push({ q:`[Reading ${i}] Answer question ${j} in your own words.`, a:"" });
+  }
+  questions=[...vocabQ,...fillQ,...readingQ].sort(()=>Math.random()-0.5);
+}
+
+function showFlash(){
+  const v=previewVocab[flashIndex];
+  document.getElementById('flashWord').innerText=v.zh;
+  document.getElementById('flashHint').innerText=`${v.pinyin} · ${v.en}`;
+  document.getElementById('progress').innerText=`Flashcard ${flashIndex+1} / ${previewVocab.length}`;
+}
+
+function nextFlash(){ flashIndex=(flashIndex+1)%previewVocab.length; showFlash(); }
+
+function startExam(){
+  phase='exam'; index=0;
+  document.getElementById('phase').innerText='Phase: Exam';
+  document.getElementById('flashcard').classList.add('hidden');
+  document.getElementById('examCard').classList.remove('hidden');
+  document.getElementById('submitBtn').classList.remove('hidden');
+  document.getElementById('sidebar').classList.remove('hidden');
+  document.getElementById('timer').classList.remove('hidden');
+  startTimer(); renderSidebar(); renderQuestion();
+}
+
+function startTimer(){
+  timer=setInterval(()=>{
+    remaining--;
+    const m=String(Math.floor(remaining/60)).padStart(2,'0');
+    const s=String(remaining%60).padStart(2,'0');
+    document.getElementById('timer').innerText=`Time: ${m}:${s}`;
+    if(remaining<=0) submitExam(true);
+  },1000);
+}
+
+function renderSidebar(){
+  const sb=document.getElementById('sidebar'); sb.innerHTML='';
+  questions.forEach((_,i)=>{
+    const b=document.createElement('button');
+    b.innerText=i+1;
+    b.className='qbtn '+((answers[i]&&answers[i].trim())?'q-answered':'q-unanswered');
+    if(i===index) b.classList.add('q-current');
+    b.onclick=()=>{ saveAnswer(); index=i; renderQuestion(); };
+    sb.appendChild(b);
+  });
+}
+
+function renderQuestion(){
+  document.getElementById('questionText').innerText=questions[index].q;
+  document.getElementById('answerInput').value=answers[index]||'';
+  document.getElementById('progress').innerText=`Question ${index+1} / ${questions.length}`;
+  updateUnanswered(); renderSidebar();
+}
+
+function saveAnswer(){ answers[index]=document.getElementById('answerInput').value; }
+function nextQuestion(){ saveAnswer(); if(index<questions.length-1) index++; renderQuestion(); }
+function prevQuestion(){ saveAnswer(); if(index>0) index--; renderQuestion(); }
+
+function updateUnanswered(){
+  const u=questions.filter((_,i)=>!answers[i]||!answers[i].trim()).length;
+  document.getElementById('unanswered').innerText=u?`Unanswered questions: ${u}`:'All questions answered';
+}
+
+function submitExam(auto=false){
+  saveAnswer(); clearInterval(timer);
+  const unanswered=questions.filter((_,i)=>!answers[i]||!answers[i].trim()).length;
+  if(!auto && unanswered) alert(`You still have ${unanswered} unanswered question(s).`);
+  let total=0, correct=0;
+  questions.forEach((q,i)=>{ if(q.a){ total++; if((answers[i]||'').trim()===q.a) correct++; }});
+  alert(`Exam Finished!\n\nAnswered: ${total-unanswered}/${total}\nCorrect: ${correct}\nAccuracy: ${total?Math.round(correct/total*100):0}%`);
+}
+
+init();
+</script>
+</body>
+</html>
